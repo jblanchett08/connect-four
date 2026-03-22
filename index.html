@@ -29,6 +29,26 @@
     border-radius: 8px; background: #0f172a; color: #fff; width: 180px; outline: none;
   }
   .name-row input:focus { border-color: #3b82f6; }
+  .mode-toggle {
+    display: flex; gap: 0; border-radius: 8px; overflow: hidden; border: 2px solid #334155;
+  }
+  .mode-btn {
+    padding: 0.5rem 1.2rem; font-size: 1rem; background: #0f172a; color: #94a3b8;
+    border: none; cursor: pointer; transition: all 0.15s;
+  }
+  .mode-btn.active { background: #3b82f6; color: #fff; }
+  .mode-btn:hover:not(.active) { background: #1e293b; }
+  #difficulty-row {
+    display: none; flex-direction: column; align-items: center; gap: 0.5rem;
+  }
+  #difficulty-row label { font-size: 0.95rem; color: #94a3b8; }
+  .diff-btns { display: flex; gap: 0; border-radius: 8px; overflow: hidden; border: 2px solid #334155; }
+  .diff-btn {
+    padding: 0.4rem 1rem; font-size: 0.9rem; background: #0f172a; color: #94a3b8;
+    border: none; cursor: pointer; transition: all 0.15s;
+  }
+  .diff-btn.active { background: #3b82f6; color: #fff; }
+  .diff-btn:hover:not(.active) { background: #1e293b; }
   #start-btn {
     margin-top: 0.5rem; padding: 0.6rem 2rem; font-size: 1.1rem;
     background: #3b82f6; color: #fff; border: none; border-radius: 8px; cursor: pointer;
@@ -74,13 +94,25 @@
 <h1>Connect Four</h1>
 
 <div id="setup">
+  <div class="mode-toggle">
+    <button class="mode-btn active" onclick="setMode(false)">vs Player</button>
+    <button class="mode-btn" onclick="setMode(true)">vs Computer</button>
+  </div>
   <div class="name-row">
     <div class="dot red"></div>
     <input type="text" id="p1-name" placeholder="Player 1 name" maxlength="20" autofocus>
   </div>
-  <div class="name-row">
+  <div class="name-row" id="p2-row">
     <div class="dot yellow"></div>
     <input type="text" id="p2-name" placeholder="Player 2 name" maxlength="20">
+  </div>
+  <div id="difficulty-row">
+    <label>Difficulty</label>
+    <div class="diff-btns">
+      <button class="diff-btn" onclick="setDifficulty(1)">Easy</button>
+      <button class="diff-btn active" onclick="setDifficulty(2)">Medium</button>
+      <button class="diff-btn" onclick="setDifficulty(3)">Hard</button>
+    </div>
   </div>
   <button id="start-btn" onclick="startGame()">Start Game</button>
 </div>
@@ -104,14 +136,32 @@ const ROWS = 6, COLS = 7;
 let board, currentPlayer, gameOver;
 let players = ['', ''];
 let wins = [0, 0], draws = 0;
+let aiMode = false, aiDifficulty = 2, aiThinking = false;
 
 document.querySelectorAll('#setup input').forEach(input => {
   input.addEventListener('keydown', e => { if (e.key === 'Enter') startGame(); });
 });
 
+function setMode(isAi) {
+  aiMode = isAi;
+  document.querySelectorAll('.mode-btn').forEach((btn, i) => {
+    btn.classList.toggle('active', isAi ? i === 1 : i === 0);
+  });
+  document.getElementById('p2-row').style.display = isAi ? 'none' : 'flex';
+  document.getElementById('difficulty-row').style.display = isAi ? 'flex' : 'none';
+}
+
+function setDifficulty(level) {
+  aiDifficulty = level;
+  document.querySelectorAll('.diff-btn').forEach((btn, i) => {
+    btn.classList.toggle('active', i === level - 1);
+  });
+}
+
 function startGame() {
   const p1 = document.getElementById('p1-name').value.trim() || 'Player 1';
-  const p2 = document.getElementById('p2-name').value.trim() || 'Player 2';
+  const diffNames = ['Easy Bot', 'Medium Bot', 'Hard Bot'];
+  const p2 = aiMode ? diffNames[aiDifficulty - 1] : (document.getElementById('p2-name').value.trim() || 'Player 2');
   players = [p1, p2];
   wins = [0, 0];
   draws = 0;
@@ -121,11 +171,13 @@ function startGame() {
 }
 
 function resetAll() {
+  aiThinking = false;
   document.getElementById('setup').style.display = 'flex';
   document.getElementById('game').style.display = 'none';
   document.getElementById('p1-name').value = '';
   document.getElementById('p2-name').value = '';
   document.getElementById('p1-name').focus();
+  setMode(false);
 }
 
 function newRound() {
@@ -160,8 +212,8 @@ function render() {
   }
 }
 
-function drop(col) {
-  if (gameOver) return;
+function drop(col, isAiMove = false) {
+  if (gameOver || aiThinking && !isAiMove) return;
   for (let r = ROWS - 1; r >= 0; r--) {
     if (board[r][col] === 0) {
       board[r][col] = currentPlayer;
@@ -169,22 +221,141 @@ function drop(col) {
       const win = checkWin(r, col);
       if (win) {
         gameOver = true;
+        aiThinking = false;
         wins[currentPlayer - 1]++;
         updateScoreboard();
         highlightWin(win);
         updateStatus(true);
       } else if (board[0].every((_, c) => board[0][c] !== 0)) {
         gameOver = true;
+        aiThinking = false;
         draws++;
         updateScoreboard();
         updateStatus(false, true);
       } else {
         currentPlayer = currentPlayer === 1 ? 2 : 1;
         updateStatus();
+        if (aiMode && currentPlayer === 2 && !gameOver) {
+          aiThinking = true;
+          setTimeout(makeAiMove, 400);
+        }
       }
       return;
     }
   }
+}
+
+// --- AI Engine ---
+function getValidCols(b) {
+  return Array.from({ length: COLS }, (_, c) => c).filter(c => b[0][c] === 0);
+}
+
+function dropPiece(b, col, player) {
+  const nb = b.map(r => [...r]);
+  for (let r = ROWS - 1; r >= 0; r--) {
+    if (nb[r][col] === 0) { nb[r][col] = player; return [nb, r]; }
+  }
+  return [nb, -1];
+}
+
+function scoreWindow(window, player) {
+  const opp = player === 1 ? 2 : 1;
+  const mine = window.filter(c => c === player).length;
+  const theirs = window.filter(c => c === opp).length;
+  const empty = window.filter(c => c === 0).length;
+  if (mine === 4) return 100;
+  if (theirs === 4) return -100;
+  if (mine === 3 && empty === 1) return 5;
+  if (theirs === 3 && empty === 1) return -4;
+  if (mine === 2 && empty === 2) return 2;
+  return 0;
+}
+
+function evaluateBoard(b, player) {
+  let score = 0;
+  // Center column preference
+  for (let r = 0; r < ROWS; r++) {
+    if (b[r][3] === player) score += 3;
+  }
+  // Horizontal
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c <= COLS - 4; c++)
+      score += scoreWindow([b[r][c], b[r][c+1], b[r][c+2], b[r][c+3]], player);
+  // Vertical
+  for (let c = 0; c < COLS; c++)
+    for (let r = 0; r <= ROWS - 4; r++)
+      score += scoreWindow([b[r][c], b[r+1][c], b[r+2][c], b[r+3][c]], player);
+  // Diagonal down-right
+  for (let r = 0; r <= ROWS - 4; r++)
+    for (let c = 0; c <= COLS - 4; c++)
+      score += scoreWindow([b[r][c], b[r+1][c+1], b[r+2][c+2], b[r+3][c+3]], player);
+  // Diagonal down-left
+  for (let r = 0; r <= ROWS - 4; r++)
+    for (let c = 3; c < COLS; c++)
+      score += scoreWindow([b[r][c], b[r+1][c-1], b[r+2][c-2], b[r+3][c-3]], player);
+  return score;
+}
+
+function isTerminal(b) {
+  // Check if any player has won or board is full
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++) {
+      if (b[r][c] === 0) continue;
+      const p = b[r][c];
+      if (c + 3 < COLS && b[r][c+1] === p && b[r][c+2] === p && b[r][c+3] === p) return p;
+      if (r + 3 < ROWS && b[r+1][c] === p && b[r+2][c] === p && b[r+3][c] === p) return p;
+      if (r + 3 < ROWS && c + 3 < COLS && b[r+1][c+1] === p && b[r+2][c+2] === p && b[r+3][c+3] === p) return p;
+      if (r + 3 < ROWS && c - 3 >= 0 && b[r+1][c-1] === p && b[r+2][c-2] === p && b[r+3][c-3] === p) return p;
+    }
+  if (b[0].every(c => c !== 0)) return 0; // draw
+  return null;
+}
+
+function minimax(b, depth, alpha, beta, maximizing) {
+  const terminal = isTerminal(b);
+  if (terminal !== null) {
+    if (terminal === 2) return [100000 + depth, null];
+    if (terminal === 1) return [-100000 - depth, null];
+    return [0, null];
+  }
+  if (depth === 0) return [evaluateBoard(b, 2), null];
+
+  const valid = getValidCols(b);
+  if (maximizing) {
+    let best = -Infinity, bestCol = valid[Math.floor(Math.random() * valid.length)];
+    for (const c of valid) {
+      const [nb] = dropPiece(b, c, 2);
+      const [sc] = minimax(nb, depth - 1, alpha, beta, false);
+      if (sc > best) { best = sc; bestCol = c; }
+      alpha = Math.max(alpha, best);
+      if (alpha >= beta) break;
+    }
+    return [best, bestCol];
+  } else {
+    let best = Infinity, bestCol = valid[Math.floor(Math.random() * valid.length)];
+    for (const c of valid) {
+      const [nb] = dropPiece(b, c, 1);
+      const [sc] = minimax(nb, depth - 1, alpha, beta, true);
+      if (sc < best) { best = sc; bestCol = c; }
+      beta = Math.min(beta, best);
+      if (alpha >= beta) break;
+    }
+    return [best, bestCol];
+  }
+}
+
+function getAiMove() {
+  const depths = [2, 4, 7];
+  const depth = depths[aiDifficulty - 1];
+  const [, col] = minimax(board, depth, -Infinity, Infinity, true);
+  return col;
+}
+
+function makeAiMove() {
+  if (gameOver) { aiThinking = false; return; }
+  const col = getAiMove();
+  drop(col, true);
+  aiThinking = false;
 }
 
 function checkWin(r, c) {
@@ -228,6 +399,8 @@ function updateStatus(won = false, draw = false) {
     showEndButtons();
   } else if (won) {
     el.innerHTML = `${name} wins!`;
+  } else if (aiMode && currentPlayer === 2) {
+    el.innerHTML = `<span class="yellow">${players[1]}</span> is thinking...`;
   } else {
     el.innerHTML = `${name}'s turn`;
   }
