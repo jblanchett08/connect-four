@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect Four</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; background: #1a1a2e; font-family: system-ui, sans-serif; color: #fff;
+  }
+  h1 { margin-bottom: 0.5rem; font-size: 2rem; }
+
+  /* Setup screen */
+  #setup {
+    display: flex; flex-direction: column; align-items: center; gap: 1rem; margin-top: 1rem;
+  }
+  .name-row {
+    display: flex; align-items: center; gap: 0.75rem; font-size: 1.1rem;
+  }
+  .name-row .dot {
+    width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  }
+  .name-row .dot.red { background: #ef4444; }
+  .name-row .dot.yellow { background: #facc15; }
+  .name-row input {
+    padding: 0.5rem 0.75rem; font-size: 1rem; border: 2px solid #334155;
+    border-radius: 8px; background: #0f172a; color: #fff; width: 180px; outline: none;
+  }
+  .name-row input:focus { border-color: #3b82f6; }
+  #start-btn {
+    margin-top: 0.5rem; padding: 0.6rem 2rem; font-size: 1.1rem;
+    background: #3b82f6; color: #fff; border: none; border-radius: 8px; cursor: pointer;
+  }
+  #start-btn:hover { background: #2563eb; }
+
+  /* Game screen */
+  #game { display: none; flex-direction: column; align-items: center; }
+  #scoreboard {
+    display: flex; gap: 2rem; margin-bottom: 0.75rem; font-size: 1.1rem;
+  }
+  .score-item { display: flex; align-items: center; gap: 0.4rem; }
+  .score-item .dot { width: 14px; height: 14px; border-radius: 50%; }
+  #draws-display { color: #94a3b8; }
+  #status { margin-bottom: 1rem; font-size: 1.2rem; height: 1.5em; }
+  .red { color: #ef4444; }
+  .yellow { color: #facc15; }
+  #board {
+    display: grid; grid-template-columns: repeat(7, 1fr);
+    gap: 8px; padding: 16px; background: #1e3a8a; border-radius: 12px;
+  }
+  .cell {
+    width: 64px; height: 64px; border-radius: 50%;
+    background: #1a1a2e; cursor: pointer; transition: background 0.15s;
+  }
+  .cell:hover { background: #2a2a4e; }
+  .cell.r { background: #ef4444; cursor: default; }
+  .cell.y { background: #facc15; cursor: default; }
+  .cell.win { animation: pulse 0.6s infinite alternate; }
+  @keyframes pulse { to { filter: brightness(1.4); transform: scale(1.1); } }
+  #buttons { margin-top: 1rem; display: flex; gap: 0.75rem; }
+  #buttons button {
+    padding: 0.6rem 1.5rem; font-size: 1rem;
+    color: #fff; border: none; border-radius: 8px; cursor: pointer; display: none;
+  }
+  #restart { background: #3b82f6; }
+  #restart:hover { background: #2563eb; }
+  #new-players { background: #475569; }
+  #new-players:hover { background: #64748b; }
+</style>
+</head>
+<body>
+<h1>Connect Four</h1>
+
+<div id="setup">
+  <div class="name-row">
+    <div class="dot red"></div>
+    <input type="text" id="p1-name" placeholder="Player 1 name" maxlength="20" autofocus>
+  </div>
+  <div class="name-row">
+    <div class="dot yellow"></div>
+    <input type="text" id="p2-name" placeholder="Player 2 name" maxlength="20">
+  </div>
+  <button id="start-btn" onclick="startGame()">Start Game</button>
+</div>
+
+<div id="game">
+  <div id="scoreboard">
+    <div class="score-item"><div class="dot" style="background:#ef4444"></div><span id="p1-score"></span></div>
+    <div id="draws-display"></div>
+    <div class="score-item"><span id="p2-score"></span><div class="dot" style="background:#facc15"></div></div>
+  </div>
+  <div id="status"></div>
+  <div id="board"></div>
+  <div id="buttons">
+    <button id="restart" onclick="newRound()">Play Again</button>
+    <button id="new-players" onclick="resetAll()">New Players</button>
+  </div>
+</div>
+
+<script>
+const ROWS = 6, COLS = 7;
+let board, currentPlayer, gameOver;
+let players = ['', ''];
+let wins = [0, 0], draws = 0;
+
+document.querySelectorAll('#setup input').forEach(input => {
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') startGame(); });
+});
+
+function startGame() {
+  const p1 = document.getElementById('p1-name').value.trim() || 'Player 1';
+  const p2 = document.getElementById('p2-name').value.trim() || 'Player 2';
+  players = [p1, p2];
+  wins = [0, 0];
+  draws = 0;
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('game').style.display = 'flex';
+  newRound();
+}
+
+function resetAll() {
+  document.getElementById('setup').style.display = 'flex';
+  document.getElementById('game').style.display = 'none';
+  document.getElementById('p1-name').value = '';
+  document.getElementById('p2-name').value = '';
+  document.getElementById('p1-name').focus();
+}
+
+function newRound() {
+  board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+  currentPlayer = 1;
+  gameOver = false;
+  document.getElementById('restart').style.display = 'none';
+  document.getElementById('new-players').style.display = 'none';
+  updateScoreboard();
+  updateStatus();
+  render();
+}
+
+function updateScoreboard() {
+  document.getElementById('p1-score').textContent = `${players[0]} ${wins[0]}`;
+  document.getElementById('p2-score').textContent = `${wins[1]} ${players[1]}`;
+  document.getElementById('draws-display').textContent = `Draws ${draws}`;
+}
+
+function render() {
+  const el = document.getElementById('board');
+  el.innerHTML = '';
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (board[r][c] === 1 ? ' r' : board[r][c] === 2 ? ' y' : '');
+      cell.addEventListener('click', () => drop(c));
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+      el.appendChild(cell);
+    }
+  }
+}
+
+function drop(col) {
+  if (gameOver) return;
+  for (let r = ROWS - 1; r >= 0; r--) {
+    if (board[r][col] === 0) {
+      board[r][col] = currentPlayer;
+      render();
+      const win = checkWin(r, col);
+      if (win) {
+        gameOver = true;
+        wins[currentPlayer - 1]++;
+        updateScoreboard();
+        highlightWin(win);
+        updateStatus(true);
+      } else if (board[0].every((_, c) => board[0][c] !== 0)) {
+        gameOver = true;
+        draws++;
+        updateScoreboard();
+        updateStatus(false, true);
+      } else {
+        currentPlayer = currentPlayer === 1 ? 2 : 1;
+        updateStatus();
+      }
+      return;
+    }
+  }
+}
+
+function checkWin(r, c) {
+  const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+  const p = board[r][c];
+  for (const [dr, dc] of dirs) {
+    let cells = [[r, c]];
+    for (const sign of [1, -1]) {
+      for (let i = 1; i < 4; i++) {
+        const nr = r + dr * i * sign, nc = c + dc * i * sign;
+        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === p)
+          cells.push([nr, nc]);
+        else break;
+      }
+    }
+    if (cells.length >= 4) return cells;
+  }
+  return null;
+}
+
+function highlightWin(cells) {
+  for (const [r, c] of cells) {
+    const cell = document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+    if (cell) cell.classList.add('win');
+  }
+  showEndButtons();
+}
+
+function showEndButtons() {
+  document.getElementById('restart').style.display = 'inline-block';
+  document.getElementById('new-players').style.display = 'inline-block';
+}
+
+function updateStatus(won = false, draw = false) {
+  const el = document.getElementById('status');
+  const name = currentPlayer === 1
+    ? `<span class="red">${players[0]}</span>`
+    : `<span class="yellow">${players[1]}</span>`;
+  if (draw) {
+    el.innerHTML = "It's a draw!";
+    showEndButtons();
+  } else if (won) {
+    el.innerHTML = `${name} wins!`;
+  } else {
+    el.innerHTML = `${name}'s turn`;
+  }
+}
+</script>
+</body>
+</html>
